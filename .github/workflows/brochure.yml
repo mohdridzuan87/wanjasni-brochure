@@ -1,0 +1,38 @@
+name: Kemas kini e-brochure Toyota
+
+# Setiap 10 hari (1hb, 11hb & 21hb, 10:00 pagi waktu Malaysia): baca laman model-brochures Toyota Malaysia,
+# tambah model baru, buang model yang Toyota buang, jana semula gambar brochure yang berubah sahaja.
+# Boleh juga dijalankan manual (Run workflow).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 1,11,21 * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: brochure
+  cancel-in-progress: false
+
+jobs:
+  brochure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Pasang pustaka PDF & gambar
+        run: pip install -q "pymupdf>=1.24" "pillow>=10"
+      - name: Ambil e-brochure terkini
+        run: python scripts/brochure.py
+      - name: Commit jika berubah
+        run: |
+          git add -A data.js img
+          if git diff --cached --quiet; then echo "Tiada perubahan"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "E-brochure dikemas kini automatik ($(date -u +%F))"
+          git pull --rebase -q
+          git push
