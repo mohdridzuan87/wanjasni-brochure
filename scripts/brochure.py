@@ -91,12 +91,17 @@ def main():
                                          "thumb": "", "variants": []})
             if not f["thumb"] or (it.get("img") and series == fam):
                 f["thumb"] = it.get("img") or f["thumb"]
-            label = nice(series) + (" (%s)" % lang.group(1) if lang else "")
+            label = nice(series)
+            # brochure bahasa lain (cth. Veloz English / Bahasa Malaysia) = varian SAMA, bukan varian baru
+            same = next((x for x in f["variants"] if label in x["names"]), None)
+            if same and lang:
+                same["langs"].append({"lang": lang.group(1), "pdf": url})
+                continue
             v = next((x for x in f["variants"] if x["pdf"] == url), None)  # varian yang berkongsi brochure digabung
             if v:
                 v["names"].append(label)
             else:
-                f["variants"].append({"names": [label], "pdf": url, "size": (it.get("pdf") or {}).get("size", "")})
+                f["variants"].append({"names": [label], "pdf": url, "langs": [{"lang": lang.group(1), "pdf": url}] if lang else []})
     if len(families) < MIN_MODELS:
         sys.exit("Hanya %d model dijumpai (struktur laman berubah?); data lama dikekalkan." % len(families))
 
@@ -105,7 +110,7 @@ def main():
     old_by_url = {d["pdf"]: (k, d) for k, d in old.items()}
     IMG.mkdir(parents=True, exist_ok=True)
     docs, changed, failed = {}, [], []
-    for url in sorted({v["pdf"] for f in families.values() for v in f["variants"]}):
+    for url in sorted({p for f in families.values() for v in f["variants"] for p in [v["pdf"]] + [x["pdf"] for x in v["langs"]]}):
         base = slug(url.rsplit("/", 1)[-1][:-4])
         before = old_by_url.get(url)
         try:
@@ -136,7 +141,15 @@ def main():
 
     models = []
     for fam, f in families.items():
-        variants = [{"id": slug(v["names"][0]), "names": v["names"], "doc": by_url[v["pdf"]]} for v in f["variants"] if v["pdf"] in by_url]
+        variants = []
+        for v in f["variants"]:
+            if v["pdf"] not in by_url:
+                continue
+            x = {"id": slug(v["names"][0]), "names": v["names"], "doc": by_url[v["pdf"]]}
+            langs = [{"lang": l["lang"], "doc": by_url[l["pdf"]]} for l in v["langs"] if l["pdf"] in by_url]
+            if len(langs) > 1:
+                x["langs"] = langs  # pilihan bahasa brochure dalam varian yang sama
+            variants.append(x)
         if not variants:
             continue
         thumb = ""
@@ -155,7 +168,7 @@ def main():
     if len(models) < MIN_MODELS:
         sys.exit("Terlalu banyak brochure gagal (%d model); data lama dikekalkan." % len(models))
 
-    used_docs = {v["doc"] for m in models for v in m["variants"]}
+    used_docs = {v["doc"] for m in models for v in m["variants"]} | {l["doc"] for m in models for v in m["variants"] for l in v.get("langs", [])}
     docs = {k: d for k, d in docs.items() if k in used_docs}
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
     out = {"renderV": RENDER_V, "checkedAt": now, "source": PAGE, "models": models, "docs": docs}
@@ -171,7 +184,7 @@ def main():
     if failed:
         print("::warning::Gagal (versi lama dikekalkan jika ada): " + "; ".join(failed))
     for m in models:
-        print("  %-16s %-14s %s" % (m["name"], m["type"], " | ".join(" + ".join(v["names"]) + " -> " + v["doc"] for v in m["variants"])))
+        print("  %-16s %-14s %s" % (m["name"], m["type"], " | ".join(" + ".join(v["names"]) + " -> " + (" / ".join(l["lang"] + ":" + l["doc"] for l in v["langs"]) if v.get("langs") else v["doc"]) for v in m["variants"])))
 
 
 if __name__ == "__main__":
