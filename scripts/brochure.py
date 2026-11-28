@@ -21,6 +21,7 @@ UA = {"User-Agent": "Mozilla/5.0 (wanjasni toyota site updater)"}
 RENDER_V = 1            # naikkan jika tetapan gambar berubah (jana semula semua)
 LONG_SIDE, QUALITY = 1600, 58   # ±75 KB setiap muka surat; semua brochure ±28 MB
 THUMB_W = 480
+SIDE_W = 600
 MIN_MODELS = 10
 ORDER = ["vios", "yaris", "yaris-cross", "corolla", "corolla-cross", "camry", "veloz", "innova-zenix", "fortuner", "hilux", "hiace", "harrier", "bz4x", "urban-cruiser", "alphard", "vellfire", "gr86", "gr-yaris", "gr-corolla"]
 SPECIAL = {"SUV": "SUV", "MPV": "MPV", "HEV": "HEV", "BEV": "BEV", "GR": "GR", "SLWB": "SLWB", "BZ4X": "bZ4X", "GR86": "GR86", "S": "S"}
@@ -71,7 +72,23 @@ def load_previous():
 
 
 def main():
-    data = read_json_var(fetch(PAGE).decode("utf-8", "replace"), "data_model_brochures")
+    html = fetch(PAGE).decode("utf-8", "replace")
+    data = read_json_var(html, "data_model_brochures")
+    # gambar sisi kereta dari menu "Models" Toyota Malaysia (window.data_global_nav_models, ada untuk semua model)
+    sides = {}
+    def walk(o):
+        if isinstance(o, list):
+            for x in o: walk(x)
+        elif isinstance(o, dict):
+            name = o.get("header") or o.get("title") or o.get("label") or o.get("name")
+            img = next((v for v in o.values() if isinstance(v, str) and re.search(r"\.(png|webp)$", v, re.I) and re.search(r"explore|navi|thumbnail", v, re.I)), None)
+            if name and img:
+                sides.setdefault(norm_series(str(name)), img)
+            for v in o.values(): walk(v)
+    try:
+        walk(read_json_var(html, "data_global_nav_models"))
+    except SystemExit:
+        pass
     tabs = data.get("listContents") or []
     tabs = [t for t in tabs if t.get("id") != "gr"] + [t for t in tabs if t.get("id") == "gr"]  # GR lineup paling akhir
     families, seen = {}, set()
@@ -152,6 +169,23 @@ def main():
             variants.append(x)
         if not variants:
             continue
+        side = ""
+        names = [fam] + [norm_series(n) for v in f["variants"] for n in v["names"]]
+        src = next((sides[n] for n in names if n in sides), None) or next((u for n, u in sides.items() if FAMILY_SUFFIX.sub("", n) == fam), None)
+        if src:
+            try:
+                im = Image.open(io.BytesIO(fetch(SITE + src))).convert("RGBA")
+                im = im.crop(im.getbbox() or (0, 0, im.width, im.height))
+                if im.width > SIDE_W:
+                    im = im.resize((SIDE_W, round(im.height * SIDE_W / im.width)), Image.LANCZOS)
+                side = "img/side-%s.webp" % f["id"]
+                im.save(IMG / side.split("/", 1)[1], "WEBP", quality=85, method=6)
+            except Exception as e:
+                old_m = next((m for m in prev.get("models", []) if m["id"] == f["id"]), None)
+                side = old_m.get("side", "") if old_m and (ROOT / (old_m.get("side") or "x")).exists() else ""
+                failed.append("side %s (%s)" % (f["name"], e))
+        else:
+            failed.append("side %s (tiada dalam menu Models)" % f["name"])
         thumb = ""
         if f["thumb"]:
             try:
@@ -163,7 +197,7 @@ def main():
                 old_m = next((m for m in prev.get("models", []) if m["id"] == f["id"]), None)
                 thumb = old_m["thumb"] if old_m and (ROOT / old_m.get("thumb", "x")).exists() else ""
                 failed.append("thumb %s (%s)" % (f["name"], e))
-        models.append({"id": f["id"], "name": f["name"], "type": f["type"], "thumb": thumb, "variants": variants})
+        models.append({"id": f["id"], "name": f["name"], "type": f["type"], "side": side, "thumb": thumb, "variants": variants})
     models.sort(key=lambda m: ORDER.index(m["id"]) if m["id"] in ORDER else len(ORDER))  # model baru di hujung
     if len(models) < MIN_MODELS:
         sys.exit("Terlalu banyak brochure gagal (%d model); data lama dikekalkan." % len(models))
@@ -174,7 +208,7 @@ def main():
     out = {"renderV": RENDER_V, "checkedAt": now, "source": PAGE, "models": models, "docs": docs}
     DATA.write_text("// Dijana oleh scripts/brochure.py — jangan sunting tangan\nwindow.BROCHURES = " +
                     json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8", newline="\n")
-    keep = {p["img"].split("/", 1)[1] for d in docs.values() for p in d["pages"]} | {m["thumb"].split("/", 1)[1] for m in models if m["thumb"]}
+    keep = {p["img"].split("/", 1)[1] for d in docs.values() for p in d["pages"]} | {m[k].split("/", 1)[1] for m in models for k in ("thumb", "side") if m.get(k)}
     for f in IMG.glob("*.webp"):
         if f.name not in keep:
             f.unlink()  # model/brochure yang Toyota buang
