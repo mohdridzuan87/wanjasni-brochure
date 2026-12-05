@@ -4,7 +4,7 @@
 Baca senarai brochure rasmi (window.data_model_brochures di laman model-brochures Toyota Malaysia),
 kumpulkan varian ikut model, tukar setiap PDF UNIK kepada gambar muka surat (PDF yang dikongsi beberapa
 varian/model hanya disimpan sekali), dan tulis data.js. Model yang Toyota buang turut dibuang (gambar dipadam).
-Dijalankan oleh GitHub Actions setiap 10 hari (brochure.yml). Perlu: pip install pymupdf pillow
+Dijalankan oleh GitHub Actions pada 1-4hb, 7, 15, 22 dan 28hb (brochure.yml). Perlu: pip install pymupdf pillow
 Jika laman gagal dibaca atau terlalu sedikit model, skrip berhenti dan data lama dikekalkan."""
 import datetime, hashlib, io, json, re, sys, urllib.parse, urllib.request
 from pathlib import Path
