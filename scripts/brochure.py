@@ -26,6 +26,10 @@ MIN_MODELS = 10
 ORDER = ["vios", "yaris", "yaris-cross", "corolla", "corolla-cross", "camry", "veloz", "innova-zenix", "fortuner", "hilux", "hiace", "harrier", "bz4x", "urban-cruiser", "alphard", "vellfire", "gr86", "gr-yaris", "gr-corolla"]
 SPECIAL = {"SUV": "SUV", "MPV": "MPV", "HEV": "HEV", "BEV": "BEV", "GR": "GR", "SLWB": "SLWB", "BZ4X": "bZ4X", "GR86": "GR86", "S": "S"}
 FAMILY_SUFFIX = re.compile(r"\s+(HEV GR SPORT|GR SPORT|HEV|BEV|SLWB)$")
+# Satu PDF Toyota untuk beberapa varian yang Toyota tak namakan dalam senarai brochure (Wan 7 Dis 2026):
+# pecah jadi butang varian berasingan (semua buka PDF yang sama) supaya pelanggan jumpa brochure Rogue / 2.4.
+SPLIT = {"hilux-gr-s-rogue-e-brochure.pdf": [("hilux", ["Hilux GR Sport"]), ("hilux-rogue", ["Hilux Rogue"]),
+                                             ("hilux-2-4", ["Hilux 2.4V", "Hilux 2.4E"]), ("hilux-single-cab", ["Hilux Single Cab 2.4"])]}
 
 
 def fetch(url):
@@ -166,6 +170,10 @@ def main():
             langs = [{"lang": l["lang"], "doc": by_url[l["pdf"]]} for l in v["langs"] if l["pdf"] in by_url]
             if len(langs) > 1:
                 x["langs"] = langs  # pilihan bahasa brochure dalam varian yang sama
+            split = SPLIT.get(v["pdf"].rsplit("/", 1)[-1].lower())
+            if split:
+                variants.extend({**x, "id": sid, "names": names} for sid, names in split)
+                continue
             variants.append(x)
         if not variants:
             continue
