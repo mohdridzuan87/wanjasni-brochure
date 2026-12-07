@@ -31,6 +31,12 @@ FAMILY_SUFFIX = re.compile(r"\s+(HEV GR SPORT|GR SPORT|HEV|BEV|SLWB)$")
 SPLIT = {"hilux-gr-s-rogue-e-brochure.pdf": [("hilux", ["Hilux GR Sport"]), ("hilux-rogue", ["Hilux Rogue"]),
                                              ("hilux-2-4", ["Hilux 2.4V", "Hilux 2.4E"]), ("hilux-single-cab", ["Hilux Single Cab 2.4"])]}
 
+# Model yang Toyota tak senaraikan di laman model-brochures (Camry, Dis 2026): ambil pautan brochure rasmi daripada
+# laman Compare Models Toyota supaya laman brochure tetap lengkap (Wan 7 Dis 2026). Hanya ditambah jika Toyota
+# masih tiada model itu di laman brochure. {SERIES: (jenis, [(id varian Compare Models, nama varian)])}
+COMPARE = SITE + "/en/price-and-model-tools/compare-models.html"
+FROM_COMPARE = {"CAMRY": ("Sedan", [("camry", "CAMRY"), ("camry-2-5-hev", "CAMRY HEV")])}
+
 
 def fetch(url):
     url = urllib.parse.quote(url, safe=":/()%?=&,.-_~")
@@ -123,6 +129,29 @@ def main():
                 v["names"].append(label)
             else:
                 f["variants"].append({"names": [label], "pdf": url, "langs": [{"lang": lang.group(1), "pdf": url}] if lang else []})
+    missing = {k: v for k, v in FROM_COMPARE.items() if k not in families}
+    if missing:
+        try:
+            cm = read_json_var(fetch(COMPARE).decode("utf-8", "replace"), "data_model_comparison_models")
+            cv = {v.get("id"): v for g in (cm.get("Toyota") or {}).get("models") or [] for v in g.get("variants") or []}
+            for fam, (typ, wanted) in missing.items():
+                f = {"id": slug(fam), "name": nice(fam), "type": typ, "thumb": "", "variants": []}
+                for vid, series in wanted:
+                    v = cv.get(vid) or {}
+                    url = (((v.get("details") or [{}])[0].get("summary") or {}).get("downloadBrochureLink") or "").strip()
+                    if not url.lower().endswith(".pdf"):
+                        continue
+                    f["thumb"] = f["thumb"] or ((v.get("img") or {}).get("left") or "")
+                    same = next((x for x in f["variants"] if x["pdf"] == url), None)
+                    if same:
+                        same["names"].append(nice(series))
+                    else:
+                        f["variants"].append({"names": [nice(series)], "pdf": url, "langs": []})
+                if f["variants"]:
+                    families[fam] = f
+                    print("Tambahan daripada Compare Models: %s (%d brochure)" % (f["name"], len(f["variants"])))
+        except (Exception, SystemExit) as e:
+            print("::warning::Compare Models tak dapat dibaca untuk %s (%s)" % (", ".join(missing), e))
     if len(families) < MIN_MODELS:
         sys.exit("Hanya %d model dijumpai (struktur laman berubah?); data lama dikekalkan." % len(families))
 
